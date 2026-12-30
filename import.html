@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>ExoDex · Importer ma collection</title>
+<style>
+body{background:#0b0e13;color:#fafafa;font:17px/1.55 system-ui;margin:0}main{max-width:595px;margin:10vh auto;padding:24px}a{color:#f4c274;text-decoration:none}b{color:#fff}h1{font-size:clamp(28px,6vw,42px);line-height:1.12}p{color:#c6ccd8}section{border:1px solid #343946;border-radius:16px;padding:24px;background:#141922}input{width:100%}button,input::file-selector-button{background:#ffcb78;color:#121212;border:0;border-radius:9px;padding:14px 18px;font-weight:700;cursor:pointer;margin-right:8px}button:disabled{opacity:.45;cursor:default}#status{white-space:pre-line}
+</style></head>
+<body><main><a href="./"><b>EXO</b>DEX</a>
+<h1>Importer ma collection</h1>
+<p>Choisis ta sauvegarde ExoDex. Le fichier reste sur cet appareil. Si une carte est déjà présente, sa quantité et son statut actuels sont conservés.</p>
+<section><label for="file">Sauvegarde JSON</label><p><input type="file" id="file" accept=".json,application/json"></p>
+<p role="status" id="status">En attente du fichier.</p><button disabled id="save">Importer dans ce navigateur</button></section>
+<p><a href="./">Ouvrir ExoDex →</a></p></main>
+<script>
+const binder='exodex-binder-v1', wishlist='atelier-cartes-lists-v1';
+const file=document.querySelector('#file'), save=document.querySelector('#save'), info=document.querySelector('#status');
+function merge(current,source){
+  const valid=e=>e&&typeof e.card?.key==='string'&&e.card.key&&typeof e.card.name==='string'&&['pokemon','yugioh'].includes(e.card.game)&&Number.isSafeInteger(e.quantity)&&e.quantity>0;
+  for(const d of [current,source]){
+    if(d.format!=='exodex-1'||!Array.isArray(d.owned)||!Array.isArray(d.lists)||
+      !d.owned.every(e=>valid(e)&&typeof e.setId==='string'&&e.setId)||
+      !d.lists.every(l=>typeof l.id==='string'&&typeof l.name==='string'&&Array.isArray(l.entries)&&l.entries.every(valid)))throw Error('Sauvegarde incompatible');
+  }
+  const result=structuredClone(current);
+  for(const e of source.owned)if(!result.owned.some(x=>x.card.key===e.card.key&&x.setId===e.setId))result.owned.push(e);
+  for(const l of source.lists){
+    const target=result.lists.find(x=>x.id===l.id);
+    if(!target)result.lists.push(structuredClone(l));
+    else for(const e of l.entries)if(!target.entries.some(x=>x.card.key===e.card.key))target.entries.push(e);
+  }
+  return result;
+}
+const totals=d=>[d.owned.length,d.lists.flatMap(l=>l.entries).length];
+const read=()=>[localStorage.getItem(binder),localStorage.getItem(wishlist)];
+let before,after;
+file.onchange=async()=>{
+  save.disabled=true;
+  try{
+    const selected=file.files[0];if(!selected||selected.size>10000000)throw Error();
+    const source=JSON.parse(await selected.text());
+    if(selected!==file.files[0])return;
+    before=read();
+    const current={format:'exodex-1',owned:JSON.parse(before[0]??'[]'),lists:JSON.parse(before[1]??'[]')};
+    after=merge(current,source);
+    const [a,b]=totals(current),[c,d]=totals(after);
+    info.textContent='Classeur · '+a+' → '+c+' cartes\nListes de souhaits · '+b+' → '+d+' cartes';
+    save.disabled=a===c&&b===d;
+    if(save.disabled)info.textContent+='\nAucune nouvelle carte à ajouter.';
+  }catch{info.textContent='Import impossible. Vérifie le fichier et les autorisations de stockage du navigateur.'}
+};
+save.onclick=()=>{
+  save.disabled=true;
+  try{
+    if(JSON.stringify(read())!==JSON.stringify(before))throw Error();
+    const next=[JSON.stringify(after.owned),JSON.stringify(after.lists)];
+    try{
+      localStorage.setItem(binder,next[0]);localStorage.setItem(wishlist,next[1]);
+      if(JSON.stringify(read())!==JSON.stringify(next))throw Error();
+    }catch(error){
+      [binder,wishlist].forEach((key,i)=>{if(localStorage.getItem(key)===next[i])before[i]===null?localStorage.removeItem(key):localStorage.setItem(key,before[i])});
+      throw error;
+    }
+    info.textContent+='\nImport vérifié. Ouvre ExoDex ou recharge les autres onglets du nouveau site.';
+    file.disabled=true;
+  }catch{info.textContent='Le stockage est indisponible ou a changé. Recharge cette page avant de réessayer.'}
+};
+</script></body></html>
